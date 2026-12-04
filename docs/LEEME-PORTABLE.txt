@@ -1,0 +1,15 @@
+COMARCA AUDIO - VERSIÓN PORTÁTIL
+================================
+
+1. Abre "Comarca Audio.exe".
+2. La primera vez descarga el modelo de transcripción y, si tienes una tarjeta
+   NVIDIA, sus librerías (unos 3 GB en total). Después funciona sin internet.
+3. Elige o arrastra tus videos y pulsa "Convertir y transcribir".
+
+Todo lo descargado se guarda en la carpeta "data" de aquí al lado, así que
+puedes mover esta carpeta (o llevarla en una memoria USB) sin perder nada.
+
+Los resultados (MP3, TXT y SRT) se guardan junto al video original.
+Los videos que arrastres a la ventana se copian a data\archivos.
+
+Requisitos: Windows 10/11 de 64 bits. Recomendado: GPU NVIDIA con 4 GB o más.

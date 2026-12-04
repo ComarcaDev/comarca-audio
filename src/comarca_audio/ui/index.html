@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comarca Audio</title>
+<link rel="icon" href="/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f4f2,#121316);--panel:light-dark(#ffffff,#1b1d22);--ink:light-dark(#16171a,#f1f1ee);
+ --mute:light-dark(#6b6d73,#9a9ca3);--line:light-dark(#e3e3df,#2a2d33);--acc:#ff4d2e;--acc2:light-dark(#ffe6e0,#3a1d17);
+ --ok:light-dark(#1d7a4a,#5fd39a);--wave:light-dark(#d9d9d4,#30333a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:22px max(4vw,16px) 40px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+header img{width:40px;height:40px;border-radius:10px}
+h1{font-size:24px;line-height:1.05;margin:0;font-weight:800}
+.sub{color:var(--mute);font-size:14px;margin:2px 0 0}
+.pill{margin-left:auto;font-size:13px;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);white-space:nowrap}
+.pill b{color:var(--ok)}.pill.bad b{color:var(--acc)}
+.drop{border-radius:22px;background:var(--panel);border:2px dashed var(--line);padding:34px 20px 26px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+.drop:hover,.drop.over{border-color:var(--acc);background:var(--acc2)}
+.drop:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.wave{display:flex;align-items:center;justify-content:center;gap:5px;height:96px;margin-bottom:14px}
+.wave i{width:7px;border-radius:4px;background:var(--wave);height:var(--h)}
+.busy .wave i{background:var(--acc);animation:pulse 1s ease-in-out infinite;animation-delay:var(--d)}
+@keyframes pulse{50%{transform:scaleY(.35)}}
+@media(prefers-reduced-motion:reduce){.busy .wave i{animation:none}}
+.drop h2{font-size:22px;margin:0 0 4px;font-weight:800}
+.drop p{margin:0;color:var(--mute);font-size:15px}
+.files{margin-top:12px;font-weight:600;font-size:15px;word-break:break-all}
+.opts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.tg{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer;font-size:15px;user-select:none}
+.tg input{width:18px;height:18px;accent-color:var(--acc)}
+select{font:inherit;font-size:15px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px}
+.go{width:100%;min-height:58px;border:0;border-radius:16px;background:var(--acc);color:#fff;font:800 19px Figtree,"Segoe UI",sans-serif;cursor:pointer;transition:transform .1s,opacity .2s}
+.go:hover{transform:translateY(-1px)}.go:disabled{opacity:.45;cursor:default;transform:none}
+.go:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin-top:14px}
+.top{display:flex;gap:10px;align-items:baseline;justify-content:space-between}
+.name{font-weight:700;word-break:break-all}
+.st{color:var(--mute);font-size:14px;white-space:nowrap}
+.st.ok{color:var(--ok);font-weight:600}.st.err{color:var(--acc);font-weight:600}
+.bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin:10px 0}
+.bar div{height:100%;width:0;background:var(--acc);transition:width .4s}
+.txt{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:15px;line-height:1.6;border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+.txt:empty{display:none}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.acts:empty{display:none}
+.acts button{font:600 14px Figtree,"Segoe UI",sans-serif;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.acts button:hover{border-color:var(--acc)}
+.foot{color:var(--mute);font-size:13px;text-align:center;margin-top:22px}
+.hide{display:none!important}
+.setup{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:34px 24px;text-align:center}
+.setup h2{font-size:22px;margin:0 0 6px;font-weight:800}
+.setup p{color:var(--mute);margin:0 auto 18px;max-width:52ch}
+.setup .setupL{margin:10px 0 0;color:var(--ink);font-weight:600;font-size:15px}
+.setup.busy .wave i{background:var(--acc);animation:pulse 1s ease-in-out infinite;animation-delay:var(--d)}
+.bar.big{height:12px;max-width:520px;margin:0 auto}
+#setupRetry{max-width:320px;margin-top:18px}
+@media(max-width:600px){.opts .tg,.opts select{flex:1 1 100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <header>
+  <img src="/icon.png" alt="">
+  <div><h1>Comarca Audio</h1><p class="sub">Video a MP3 y transcripción en dos clics</p></div>
+  <span class="pill" id="pill">Preparando…</span>
+ </header>
+
+ <section class="setup hide" id="setup">
+  <div class="wave" id="wave2"></div>
+  <h2>Preparando Comarca Audio por primera vez</h2>
+  <p id="setupP">Se descargan las librerías de tu tarjeta gráfica y el modelo de transcripción. Solo ocurre una vez; después la app funciona sin internet.</p>
+  <div class="bar big"><div id="setupBar"></div></div>
+  <p class="setupL" id="setupL">Iniciando…</p>
+  <button class="go hide" id="setupRetry">Volver a intentar</button>
+ </section>
+
+ <main id="app" class="hide">
+ <div class="drop" id="drop" tabindex="0" role="button" aria-label="Elegir videos">
+  <div class="wave" id="wave"></div>
+  <h2 id="dropT">Elige o arrastra tus videos</h2>
+  <p id="dropP">MP4, MOV, MKV, WEBM o audio · puedes elegir varios</p>
+  <div class="files" id="files"></div>
+ </div>
+
+ <div class="opts">
+  <label class="tg"><input type="checkbox" id="oMp3" checked> MP3 320 kbps</label>
+  <label class="tg"><input type="checkbox" id="oTxt" checked> Transcripción (TXT + SRT)</label>
+  <label class="tg"><input type="checkbox" id="oNorm"> Volumen YouTube (−14 LUFS)</label>
+  <select id="oLang" aria-label="Idioma">
+   <option value="auto">Idioma: automático</option><option value="es">Español</option>
+   <option value="en">Inglés</option><option value="pt">Portugués</option><option value="fr">Francés</option>
+  </select>
+ </div>
+
+ <button class="go" id="go" disabled>Convertir y transcribir</button>
+ <div id="list"></div>
+ </main>
+ <p class="foot">Todo se procesa en tu PC. Los archivos se guardan junto al video original. · <span id="ver"></span></p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const EXTS = ['mp4','mov','mkv','avi','webm','m4v','m4a','wav','mp3','flac','ogg','aac'];
+const DEF = 'MP4, MOV, MKV, WEBM o audio · puedes elegir varios';
+let queue = [], busy = false;
+
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Error');
+  return j;
+};
+
+const bars = Array.from({length: 34}, (_, i) => {
+  const h = 18 + Math.round(70 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.17)));
+  return `<i style="--h:${h}px;--d:${(i % 9) * 0.09}s"></i>`;
+}).join('');
+$('wave').innerHTML = bars; $('wave2').innerHTML = bars;
+
+// Latido (solo lo usa el modo de respaldo con Edge para saber si la ventana sigue abierta)
+const ping = () => api('/api/ping').catch(() => { $('pill').className = 'pill bad'; $('pill').innerHTML = '<b>●</b> Motor cerrado: vuelve a abrir la app'; });
+setInterval(ping, 4000);
+
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.round(n / 1e6) + ' MB';
+async function boot() {
+  let s;
+  try { s = await api('/api/status'); } catch { return setTimeout(boot, 800); }
+  $('ver').textContent = 'Versión ' + s.version + (s.portable ? ' · portátil' : '');
+  if (s.setup_needed) return runSetup();
+  $('setup').classList.add('hide'); $('app').classList.remove('hide');
+  const pill = $('pill'); pill.className = 'pill';
+  pill.innerHTML = '<b>●</b> ';
+  pill.append(s.gpu && s.cuda ? 'Listo · ' + (s.gpu_name || 'GPU NVIDIA') : 'Listo · CPU');
+}
+async function runSetup() {
+  $('app').classList.add('hide'); $('setup').classList.remove('hide'); $('setup').classList.add('busy');
+  $('setupRetry').classList.add('hide'); $('pill').textContent = 'Primera configuración';
+  await api('/api/setup', {}).catch(() => {});
+  const poll = async () => {
+    let st; try { st = await api('/api/setup'); } catch { return setTimeout(poll, 1000); }
+    $('setupBar').style.width = st.total ? (st.done / st.total * 100) + '%' : '0';
+    $('setupL').textContent = st.error || (st.label + (st.total ? ` · ${mb(st.done)} de ${mb(st.total)}` : ''));
+    if (st.error) { $('setup').classList.remove('busy'); $('setupRetry').classList.remove('hide'); return; }
+    if (st.finished) return boot();
+    setTimeout(poll, 600);
+  };
+  poll();
+}
+$('setupRetry').onclick = runSetup;
+boot();
+
+function setQueue(paths) {
+  queue = paths;
+  const names = paths.map(p => p.split('\\').pop());
+  $('files').textContent = names.length === 1 ? names[0] : names.length ? `${names.length} archivos: ${names.join(', ')}` : '';
+  $('dropT').textContent = names.length ? 'Listo para procesar' : 'Elige o arrastra tus videos';
+  updateGo();
+}
+function updateGo() {
+  const m = $('oMp3').checked, t = $('oTxt').checked;
+  $('go').textContent = m && t ? 'Convertir y transcribir' : m ? 'Convertir a MP3' : t ? 'Transcribir' : 'Elige una opción';
+  $('go').disabled = busy || !queue.length || (!m && !t);
+}
+
+async function pick() {
+  if (busy) return;
+  $('dropP').textContent = 'Abriendo el selector…';
+  try { const j = await api('/api/pick', {}); if (j.files.length) setQueue(j.files); }
+  catch (e) { alert('No se pudo abrir el selector: ' + e.message); }
+  $('dropP').textContent = DEF;
+}
+
+async function dropFiles(list) {
+  const paths = [];
+  for (const f of list) {
+    if (!EXTS.includes(f.name.split('.').pop().toLowerCase())) continue;
+    $('dropP').textContent = `Copiando ${f.name}…`;
+    const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f});
+    const j = await r.json();
+    if (r.ok) paths.push(j.path);
+  }
+  $('dropP').textContent = paths.length ? 'Copiados a Videos\\Comarca Audio' : 'Ese formato no se admite';
+  if (paths.length) setQueue(paths);
+}
+
+const dz = $('drop');
+dz.onclick = pick;
+dz.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+dz.ondragleave = () => dz.classList.remove('over');
+dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (!busy) dropFiles([...e.dataTransfer.files]); };
+['oMp3', 'oTxt'].forEach(id => $(id).onchange = updateGo);
+try { const s = JSON.parse(localStorage.getItem('ca-opts') || '{}'); for (const k in s) if ($(k)) $(k)[typeof s[k] === 'boolean' ? 'checked' : 'value'] = s[k]; } catch {}
+updateGo();
+
+function card(name) {
+  const el = document.createElement('div'); el.className = 'card';
+  el.innerHTML = `<div class="top"><span class="name"></span><span class="st">En cola</span></div><div class="bar"><div></div></div><div class="txt"></div><div class="acts"></div>`;
+  el.querySelector('.name').textContent = name;
+  $('list').prepend(el);
+  return {st: el.querySelector('.st'), bar: el.querySelector('.bar div'), txt: el.querySelector('.txt'), acts: el.querySelector('.acts'), shown: ''};
+}
+
+function actions(c, made, text) {
+  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => fn(b).catch(() => b.textContent = 'No se pudo'); c.acts.append(b); };
+  const txt = made.find(p => p.endsWith('.txt')), mp3 = made.find(p => p.endsWith('.mp3'));
+  if (txt) add('Copiar texto', async b => { await navigator.clipboard.writeText(text); b.textContent = '¡Copiado!'; setTimeout(() => b.textContent = 'Copiar texto', 1500); });
+  if (txt) add('Abrir TXT', () => api('/api/open', {path: txt}));
+  if (mp3) add('Escuchar MP3', () => api('/api/open', {path: mp3}));
+  add('Abrir carpeta', () => api('/api/open', {path: made[0], folder: true}));
+}
+
+$('go').onclick = async () => {
+  if (busy || !queue.length) return;
+  const opts = {mp3: $('oMp3').checked, txt: $('oTxt').checked, norm: $('oNorm').checked, lang: $('oLang').value};
+  try { localStorage.setItem('ca-opts', JSON.stringify({oMp3: opts.mp3, oTxt: opts.txt, oNorm: opts.norm, oLang: opts.lang})); } catch {}
+  busy = true; updateGo(); dz.classList.add('busy'); $('dropT').textContent = 'Trabajando…';
+  const cards = queue.map(p => card(p.split('\\').pop()));
+  let job;
+  try { job = await api('/api/start', {...opts, files: queue}); }
+  catch (e) { cards.forEach(c => { c.st.textContent = 'Error'; c.st.className = 'st err'; c.txt.textContent = e.message; }); busy = false; dz.classList.remove('busy'); return setQueue([]); }
+  setQueue([]); busy = true; updateGo();
+  const finished = new Set();
+  const tick = async () => {
+    let j; try { j = await api('/api/job/' + job.id); } catch { return setTimeout(tick, 1000); }
+    j.items.forEach((it, i) => {
+      const c = cards[i];
+      c.st.textContent = it.status; c.st.className = 'st' + (it.state === 'ok' ? ' ok' : it.state === 'error' ? ' err' : '');
+      c.bar.style.width = (it.progress * 100) + '%';
+      const t = it.state === 'error' ? it.error : it.text;
+      if (t !== c.shown) { c.txt.textContent = t; c.shown = t; if (it.state !== 'ok') c.txt.scrollTop = c.txt.scrollHeight; }
+      if (it.state === 'ok' && !finished.has(i)) { finished.add(i); actions(c, it.outputs, it.text); }
+    });
+    if (j.done) { busy = false; dz.classList.remove('busy'); $('dropT').textContent = 'Elige o arrastra tus videos'; updateGo(); }
+    else setTimeout(tick, 500);
+  };
+  tick();
+};
+}
+</script>
+</body>
+</html>

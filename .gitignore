@@ -1,0 +1,11 @@
+# Entornos y compilación
+.venv/
+build/
+dist/
+release/
+__pycache__/
+*.pyc
+*.spec.bak
+# Datos locales de la app (modo portátil en desarrollo)
+data/
+portable.txt
