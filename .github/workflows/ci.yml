@@ -1,0 +1,170 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# En un PR, un push nuevo reemplaza la ejecución anterior; en main y en las etiquetas nunca se cancela.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.13"
+  # FFmpeg que se incluye en la app: build «full» 9.1 de gyan.dev (publicado en GyanD/codexffmpeg).
+  # Es el mismo ffmpeg.exe que llevaba la versión 1.0.0.
+  FFMPEG_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.zip
+  FFMPEG_ZIP_SHA256: f9a83be8f97b8989a223a15e4af234accd0842bacf7c126af5a3aae759785e48
+  FFMPEG_EXE_SHA256: 3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf
+
+jobs:
+  pruebas:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt pytest
+
+      - name: Compilar e importar todos los módulos
+        run: |
+          python -m compileall -q src launcher.py
+          python -c "import sys; sys.path.insert(0, 'src'); import comarca_audio.main, comarca_audio.server, comarca_audio.engine, comarca_audio.setup_gpu; import faster_whisper, ctranslate2, av, webview; print('imports OK')"
+
+      - name: Pruebas
+        run: python -m pytest -q tests
+
+  build:
+    needs: pruebas
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Versión (la etiqueta debe coincidir con __version__)
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $v = (Select-String -Path src\comarca_audio\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { Write-Host "::error::__version__ no válida: $v"; exit 1 }
+          if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -ne "v$v") {
+            Write-Host "::error::La etiqueta $env:REF_NAME no coincide con __version__ = $v"; exit 1
+          }
+          "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Descargar FFmpeg (SHA-256 verificado)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:RUNNER_TEMP\ffmpeg | Out-Null
+          $zip = "$env:RUNNER_TEMP\ffmpeg\ffmpeg.zip"
+          Invoke-WebRequest $env:FFMPEG_URL -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 10
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:FFMPEG_ZIP_SHA256) { Write-Host "::error::SHA-256 inesperado del zip de FFmpeg: $h"; exit 1 }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP\ffmpeg
+          $exe = Get-ChildItem $env:RUNNER_TEMP\ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $h = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:FFMPEG_EXE_SHA256) { Write-Host "::error::SHA-256 inesperado de ffmpeg.exe: $h"; exit 1 }
+          "COMARCA_FFMPEG=$($exe.FullName)" | Out-File -Append $env:GITHUB_ENV
+          & $exe.FullName -hide_banner -version | Select-Object -First 1
+
+      - name: Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue |
+            ForEach-Object { "$($_.FullName) $($_.VersionInfo.ProductVersion)" }
+
+      - name: Compilar (PyInstaller + instalador + ZIP portátil)
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: Comprobar los archivos generados
+        shell: pwsh
+        run: |
+          $esperados = "ComarcaAudio-$env:VERSION-Setup.exe", "ComarcaAudio-$env:VERSION-Portable.zip", "SHA256SUMS.txt"
+          foreach ($n in $esperados) {
+            $f = Get-Item "release\$n" -ErrorAction SilentlyContinue
+            if (-not $f -or $f.Length -eq 0) { Write-Host "::error::Falta o está vacío: $n"; exit 1 }
+          }
+          Get-Content release\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: comarca-audio-${{ env.VERSION }}
+          path: |
+            release/ComarcaAudio-*-Setup.exe
+            release/ComarcaAudio-*-Portable.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  publicar:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # solo este job crea la Release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Publicar Release estable (no sobrescribe una existente)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::La Release $TAG ya existe; no se sobrescribe."
+            exit 1
+          fi
+          (cd release && tr -d "\r" < SHA256SUMS.txt | sha256sum -c -)
+          # Notas: la sección de esta versión en CHANGELOG.md
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }' CHANGELOG.md > notas.md
+          {
+            echo
+            echo "### Descargas"
+            echo "- **ComarcaAudio-$version-Setup.exe**: instalador (recomendado)."
+            echo "- **ComarcaAudio-$version-Portable.zip**: versión portátil, sin instalar."
+            echo "- **SHA256SUMS.txt**: sumas para comprobar las descargas."
+            echo
+            echo "La primera vez la app descarga el modelo de transcripción y, con una tarjeta NVIDIA, sus librerías (unos 3 GB); las descargas se comprueban con SHA-256. Si Windows muestra «Windows protegió su PC», pulsa *Más información → Ejecutar de todas formas*."
+          } >> notas.md
+          gh release create "$TAG" release/* --verify-tag --title "Comarca Audio $version" --notes-file notas.md --latest

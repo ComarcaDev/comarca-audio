@@ -36,9 +36,11 @@ En [**Releases**](https://github.com/ComarcaDev/comarca-audio/releases/latest):
 1. **Elige o arrastra** tus videos a la ventana.
 2. Pulsa **Convertir y transcribir**.
 
-Los archivos `nombre.mp3`, `nombre.txt` y `nombre.srt` se guardan **junto al video original**.
+Los archivos `nombre.mp3`, `nombre.txt` y `nombre.srt` se guardan **junto al video original** (los videos arrastrados se copian antes a `Videos\Comarca Audio`, ver abajo). Nunca se sobrescribe nada: si ya existen, los nuevos se llaman `nombre (1).mp3`, `nombre (1).txt`…
 
-**La primera vez** la app descarga el modelo de transcripción (1,6 GB) y, si tienes una tarjeta NVIDIA, sus librerías (unos 1,3 GB). Después funciona sin internet.
+**La primera vez** la app descarga el modelo de transcripción (1,6 GB) y, si tienes una tarjeta NVIDIA, sus librerías (unos 1,3 GB). Cada descarga se comprueba con SHA-256. Después funciona sin internet.
+
+Si la GPU falla al transcribir (por ejemplo, por falta de memoria de video), la app reintenta ese archivo con la CPU.
 
 ## Requisitos
 
@@ -65,10 +67,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 
 Genera en `release\` el instalador, el ZIP portátil y `SHA256SUMS.txt`. Para ejecutar en modo desarrollo: `.venv\Scripts\python.exe launcher.py`.
 
+Pruebas: `pip install pytest` y `python -m pytest -q tests`.
+
 Publicar una versión nueva:
 1. Cambia `__version__` en `src/comarca_audio/__init__.py` y anota los cambios en `CHANGELOG.md`.
-2. `scripts\build.ps1`
-3. `scripts\release.ps1` (crea la etiqueta `vX.Y.Z` y la release en GitHub con los archivos).
+2. Crea y sube la etiqueta `vX.Y.Z`. GitHub Actions (`.github/workflows/ci.yml`) pasa las pruebas, compila en Windows y publica la Release con el instalador, el ZIP portátil y `SHA256SUMS.txt` (no sobrescribe una Release existente).
+3. Alternativa local: `scripts\build.ps1` y luego `scripts\release.ps1`.
 
 ## Estructura
 
