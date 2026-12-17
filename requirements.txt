@@ -1,5 +1,6 @@
 # Dependencias de la app (las librerías CUDA se descargan en el primer uso)
+# Versiones fijadas: una compilación futura no debe cambiar por una actualización.
 faster-whisper==1.2.1
 ctranslate2==4.9.1
 av==15.1.0
-pywebview>=5.4
+pywebview==6.2.1
