@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-from . import paths, setup_gpu
+from . import files, paths, setup_gpu
 
 NOWIN = 0x08000000
 _MODEL = None
@@ -19,10 +19,13 @@ def _add_cuda_dlls():
         os.environ["PATH"] = paths.CUDA_DIR + os.pathsep + os.environ.get("PATH", "")
 
 
-def get_model(emit=lambda **k: None):
-    """Carga el modelo una sola vez (se reutiliza entre archivos)."""
+def get_model(emit=lambda **k: None, force_cpu=False):
+    """Carga el modelo una sola vez (se reutiliza entre archivos).
+    force_cpu: descarta el modelo de GPU (si lo hay) y carga el de CPU."""
     global _MODEL
     with _MODEL_LOCK:
+        if force_cpu and _MODEL is not None and _MODEL[1] != "CPU":
+            _MODEL = None
         if _MODEL is None:
             if not setup_gpu.model_ready():
                 raise RuntimeError("Falta el modelo de transcripción. Reabre la app para descargarlo.")
@@ -30,7 +33,7 @@ def get_model(emit=lambda **k: None):
             from faster_whisper import WhisperModel
             emit(status="Cargando modelo de transcripción…")
             model = None
-            if setup_gpu.cuda_ready() and setup_gpu.has_nvidia():
+            if not force_cpu and setup_gpu.cuda_ready() and setup_gpu.has_nvidia():
                 try:
                     model = (WhisperModel(paths.MODEL_DIR, device="cuda", compute_type="float16"), "GPU")
                 except Exception as e:
@@ -74,24 +77,34 @@ def build_cues(words, max_chars=84, max_dur=6.0):
     return out
 
 
-def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
-    model, device = get_model(emit)
-    emit(status=f"Transcribiendo con {device}…")
-    t0 = time.time()
+# Errores que indican un problema de la GPU (DLL de CUDA/cuDNN que falta o está dañada,
+# memoria de video agotada…) y no del archivo: con ellos se reintenta en la CPU.
+_GPU_ERROR_HINTS = ("cuda", "cublas", "cudnn", "nvrtc", "out of memory", ".dll", "gpu")
+
+
+def _is_gpu_error(e):
+    text = f"{e.__class__.__name__} {e}".lower()
+    return any(h in text for h in _GPU_ERROR_HINTS)
+
+
+def _run_model(model, audio, lang, emit):
     segments, info = model.transcribe(
         audio, language=lang, beam_size=5, vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500},
         word_timestamps=True, condition_on_previous_text=False,
     )
     segs, words = [], []
-    for s in segments:
+    for s in segments:          # la inferencia ocurre aquí, al recorrer los segmentos
         segs.append(s)
         if s.words:
             words.extend(s.words)
         if info.duration:
             emit(progress=min(s.end / info.duration, 1.0), text=s.text.strip())
+    return segs, words, info
 
-    # Texto en párrafos: nuevo párrafo tras pausa larga o ~6 frases
+
+def paragraphs(segs):
+    """Texto en párrafos: nuevo párrafo tras pausa larga o ~6 frases."""
     paras, cur, prev_end = [], [], None
     for s in segs:
         t = s.text.strip()
@@ -104,24 +117,59 @@ def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
         prev_end = s.end
     if cur:
         paras.append(" ".join(cur))
-    with open(out_base + ".txt", "w", encoding="utf-8") as f:
-        f.write("\n\n".join(paras) + "\n")
+    return paras
 
+
+def srt_text(cues):
+    return "".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(cues, 1))
+
+
+def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
+    """Transcribe y escribe out_base.txt y out_base.srt sin sobrescribir archivos existentes
+    (si ya existen, usa «nombre (1)…»). Devuelve las rutas reales."""
+    model, device = get_model(emit)
+    emit(status=f"Transcribiendo con {device}…")
+    t0 = time.time()
+    try:
+        segs, words, info = _run_model(model, audio, lang, emit)
+    except Exception as e:
+        if device == "CPU" or not _is_gpu_error(e):
+            raise
+        # La GPU falló al transcribir (no al cargar): se reintenta este archivo en la CPU
+        # y los siguientes ya usan la CPU durante esta sesión.
+        emit(status=f"La GPU falló ({e.__class__.__name__}); reintentando con CPU…",
+             progress=0.0, reset_text=True)
+        model, device = get_model(emit, force_cpu=True)
+        emit(status=f"Transcribiendo con {device}…")
+        segs, words, info = _run_model(model, audio, lang, emit)
+
+    txt = files.write_text_new(out_base + ".txt", "\n\n".join(paragraphs(segs)) + "\n")
     cues = build_cues(words) if words else [(s.start, s.end, s.text.strip()) for s in segs]
-    with open(out_base + ".srt", "w", encoding="utf-8") as f:
-        for i, (a, b, t) in enumerate(cues, 1):
-            f.write(f"{i}\n{_ts(a)} --> {_ts(b)}\n{t}\n\n")
+    srt = files.write_text_new(out_base + ".srt", srt_text(cues))
     emit(progress=1.0)
-    return {"txt": out_base + ".txt", "srt": out_base + ".srt", "device": device,
+    return {"txt": txt, "srt": srt, "device": device,
             "seconds": round(time.time() - t0, 1), "language": info.language}
 
 
 def to_mp3(src, dst, norm, on_progress):
+    """Convierte a MP3 sin sobrescribir: escribe en un temporal y lo renombra a dst
+    (o a «nombre (1).mp3»… si dst ya existe). Devuelve la ruta final."""
+    tmp = files.temp_beside(dst)
+    try:
+        _ffmpeg_mp3(src, tmp, norm, on_progress)
+        return files.commit_new(tmp, dst)
+    except BaseException:
+        files.remove_quietly(tmp)
+        raise
+
+
+def _ffmpeg_mp3(src, dst, norm, on_progress):
+    # -y solo afecta al temporal propio (vacío) que creó to_mp3
     args = [paths.ffmpeg(), "-hide_banner", "-y", "-i", src, "-vn", "-map", "0:a:0",
             "-c:a", "libmp3lame", "-b:a", "320k"]
     if norm:
         args += ["-af", "loudnorm=I=-14:TP=-1:LRA=11", "-ar", "48000"]
-    args += ["-progress", "pipe:1", "-nostats", dst]
+    args += ["-progress", "pipe:1", "-nostats", "-f", "mp3", dst]
     p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, creationflags=NOWIN)
     dur, tail = [0.0], [""]

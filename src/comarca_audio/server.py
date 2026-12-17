@@ -9,7 +9,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import engine, paths, setup_gpu
+from . import engine, files, paths, setup_gpu
 
 EXTS = ["mp4", "mov", "mkv", "avi", "webm", "m4v", "m4a", "wav", "mp3", "flac", "ogg", "aac"]
 LANGS = ("auto", "es", "en", "pt", "fr")
@@ -36,17 +36,20 @@ def process(item, o):
     t0 = time.time()
     src = item["src"]
     folder, name = os.path.split(src)
-    base = os.path.join(folder, os.path.splitext(name)[0])
     is_mp3 = name.lower().endswith(".mp3")
+    new_mp3 = o["mp3"] and not is_mp3
+    # Nunca se sobrescribe: si ya existe «nombre.mp3/.txt/.srt», se usa «nombre (1)…»
+    exts = ([".mp3"] if new_mp3 else []) + ([".txt", ".srt"] if o["txt"] else [])
+    base = files.free_base(folder, os.path.splitext(name)[0], exts)
     mp3 = src if is_mp3 else base + ".mp3"
     made = []
     try:
         if not os.path.isfile(src):
             raise RuntimeError("No encuentro el archivo.")
-        if o["mp3"] and not is_mp3:
+        if new_mp3:
             item["status"] = "Extrayendo audio…"
             share = 0.25 if o["txt"] else 1.0
-            engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share))
+            mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share))
             made.append(mp3)
         if o["txt"]:
             start = 0.25 if o["mp3"] else 0.0
@@ -54,6 +57,8 @@ def process(item, o):
             def emit(**kw):
                 if "status" in kw:
                     item["status"] = kw["status"]
+                if kw.get("reset_text"):
+                    item["text"] = ""
                 if kw.get("progress") is not None:
                     item["progress"] = start + (1 - start) * kw["progress"]
                 if kw.get("text"):
@@ -121,22 +126,33 @@ class Handler(BaseHTTPRequestHandler):
             setup_gpu.start()
             return self.send(200, {"ok": True})
         if u.path == "/api/pick":
-            files = PICKER() if PICKER else []
-            return self.send(200, {"files": [f for f in files or [] if os.path.isfile(f)]})
+            picked = PICKER() if PICKER else []
+            return self.send(200, {"files": [f for f in picked or [] if os.path.isfile(f)]})
         if u.path == "/api/upload":
             name = os.path.basename(unquote(parse_qs(u.query).get("name", ["archivo"])[0]))
             if name.rsplit(".", 1)[-1].lower() not in EXTS:
                 return self.send(400, {"error": "Formato no admitido"})
             os.makedirs(paths.DROP_DIR, exist_ok=True)
+            # Se copia a un temporal y se renombra a un nombre libre: un archivo con el
+            # mismo nombre (otro video, o uno que sigue en cola) no se pisa.
             dest = os.path.join(paths.DROP_DIR, name)
+            tmp = files.temp_beside(dest)
             left = int(self.headers.get("Content-Length") or 0)
-            with open(dest, "wb") as f:
-                while left > 0:
-                    chunk = self.rfile.read(min(left, 1 << 20))
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    left -= len(chunk)
+            try:
+                with open(tmp, "wb") as f:
+                    while left > 0:
+                        chunk = self.rfile.read(min(left, 1 << 20))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        left -= len(chunk)
+                if left > 0:
+                    files.remove_quietly(tmp)
+                    return self.send(400, {"error": "La copia se interrumpió"})
+                dest = files.commit_new(tmp, dest)
+            except BaseException:
+                files.remove_quietly(tmp)
+                raise
             return self.send(200, {"path": dest})
         if u.path == "/api/start":
             b = self.body()
