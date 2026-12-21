@@ -5,6 +5,12 @@ Si ya existe «entrevista.mp3», el resultado nuevo se llama «entrevista (1).mp
 """
 import os
 import tempfile
+import threading
+
+# Temporales creados por temp_beside que aún no se han renombrado ni borrado: si la app se
+# cierra a mitad de un trabajo, cleanup_temps() los borra para no dejar «.comarca-….part».
+_PENDING = set()
+_PENDING_LOCK = threading.Lock()
 
 
 def free_base(folder, stem, exts):
@@ -30,7 +36,14 @@ def temp_beside(dest, suffix=None):
     fd, tmp = tempfile.mkstemp(prefix=".comarca-", suffix=suffix or os.path.splitext(dest)[1] + ".part",
                                dir=folder)
     os.close(fd)
+    with _PENDING_LOCK:
+        _PENDING.add(tmp)
     return tmp
+
+
+def _forget(tmp):
+    with _PENDING_LOCK:
+        _PENDING.discard(tmp)
 
 
 def commit_new(tmp, dest):
@@ -44,6 +57,7 @@ def commit_new(tmp, dest):
             else:
                 os.link(tmp, dest)         # falla si dest ya existe
                 os.unlink(tmp)
+            _forget(tmp)
             return dest
         except FileExistsError:
             continue
@@ -64,5 +78,17 @@ def write_text_new(dest, text):
 def remove_quietly(path):
     try:
         os.remove(path)
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError:
+        return
+    _forget(path)
+
+
+def cleanup_temps():
+    """Borra los temporales que siguen a medias (al cerrar la app). Devuelve cuántos borró."""
+    with _PENDING_LOCK:
+        pending = list(_PENDING)
+    for tmp in pending:
+        remove_quietly(tmp)
+    return len(pending)

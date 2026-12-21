@@ -22,17 +22,21 @@ PICKER = None                # función que abre el selector nativo (la pone mai
 
 # ---------------------------------------------------------------- trabajo
 def run_job(job):
+    cancelled = lambda: job.get("cancel", False)  # noqa: E731
     with WORK_LOCK:
         STATE["working"] = True
         try:
             for item in job["items"]:
-                process(item, job["opts"])
+                if cancelled():
+                    item.update(state="cancelled", status="Cancelado")
+                    continue
+                process(item, job["opts"], cancelled)
         finally:
             STATE["working"] = False
             job["done"] = True
 
 
-def process(item, o):
+def process(item, o, cancelled=lambda: False):
     t0 = time.time()
     src = item["src"]
     folder, name = os.path.split(src)
@@ -49,10 +53,10 @@ def process(item, o):
         if new_mp3:
             item["status"] = "Extrayendo audio…"
             share = 0.25 if o["txt"] else 1.0
-            mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share))
+            mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share), cancelled)
             made.append(mp3)
         if o["txt"]:
-            start = 0.25 if o["mp3"] else 0.0
+            start = 0.25 if new_mp3 else 0.0
 
             def emit(**kw):
                 if "status" in kw:
@@ -65,7 +69,7 @@ def process(item, o):
                     item["text"] += (" " if item["text"] else "") + kw["text"]
 
             r = engine.transcribe(mp3 if o["mp3"] else src, base,
-                                  None if o["lang"] == "auto" else o["lang"], emit)
+                                  None if o["lang"] == "auto" else o["lang"], emit, cancelled)
             with open(r["txt"], encoding="utf-8") as f:
                 item["text"] = f.read().strip()
             item["device"] = r["device"]
@@ -73,13 +77,26 @@ def process(item, o):
         item.update(progress=1.0, outputs=made, state="ok",
                     status=f"✓ Listo en {round(time.time() - t0)} s")
         OUTPUTS.update(made)
+    except engine.Cancelled:
+        # Lo ya terminado de este archivo (p. ej. el MP3) se conserva y se puede abrir.
+        OUTPUTS.update(made)
+        item.update(state="cancelled", status="Cancelado", outputs=made)
     except Exception as e:
-        item.update(state="error", status="Error", error=str(e))
+        OUTPUTS.update(made)
+        item.update(state="error", status="Error", error=str(e), outputs=made)
 
 
 # ---------------------------------------------------------------- HTTP
+FONTS = {"figtree-latin.woff2", "figtree-latin-ext.woff2"}   # fuente de la interfaz, incluida (sin internet)
+
+
+class BadRequest(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     origin = ""
+    hosts = ()      # cabeceras Host válidas: la dirección del propio servidor
 
     def log_message(self, *a):
         pass
@@ -95,11 +112,30 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(n) or b"{}")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            b = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            raise BadRequest("JSON no válido")
+        if not isinstance(b, dict):
+            raise BadRequest("Se esperaba un objeto JSON")
+        return b
+
+    def host_ok(self):
+        """Solo se atiende a peticiones dirigidas a 127.0.0.1:<puerto>: una página de internet que
+        consiga que su dominio apunte a 127.0.0.1 (DNS rebinding) llega con otra cabecera Host."""
+        if (self.headers.get("Host") or "").lower() in self.hosts:
+            return True
+        self.send(403, {"error": "host no permitido"})
+        return False
 
     def do_GET(self):
+        if not self.host_ok():
+            return
         u = urlparse(self.path)
+        if u.path.startswith("/fonts/") and u.path[7:] in FONTS:
+            with open(paths.ui_file(u.path[1:]), "rb") as f:
+                return self.send(200, f.read(), "font/woff2")
         if u.path == "/":
             with open(paths.ui_file("index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html")
@@ -119,9 +155,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": "no encontrado"})
 
     def do_POST(self):
+        if not self.host_ok():
+            return
         u = urlparse(self.path)
         if self.headers.get("Origin") not in (None, self.origin):
             return self.send(403, {"error": "origen no permitido"})
+        try:
+            return self.post(u)
+        except BadRequest as e:
+            return self.send(400, {"error": str(e)})
+
+    def post(self, u):
         if u.path == "/api/setup":
             setup_gpu.start()
             return self.send(200, {"ok": True})
@@ -156,15 +200,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"path": dest})
         if u.path == "/api/start":
             b = self.body()
+            given = b.get("files")
             opts = {k: bool(b.get(k)) for k in ("mp3", "txt", "norm")}
             opts["lang"] = b.get("lang") if b.get("lang") in LANGS else "auto"
             jid = uuid.uuid4().hex[:10]
             JOBS[jid] = {"done": False, "opts": opts, "items": [
                 {"src": p, "name": os.path.basename(p), "status": "En cola", "progress": 0.0,
                  "text": "", "outputs": [], "state": "wait", "error": "", "device": ""}
-                for p in b.get("files", []) if isinstance(p, str)]}
+                for p in (given if isinstance(given, list) else []) if isinstance(p, str)]}
             threading.Thread(target=run_job, args=(JOBS[jid],), daemon=True).start()
             return self.send(200, {"id": jid})
+        if u.path == "/api/cancel":
+            jid = self.body().get("id")
+            job = JOBS.get(jid) if isinstance(jid, str) else None
+            if not job:
+                return self.send(404, {"error": "trabajo no encontrado"})
+            job["cancel"] = True     # el trabajo se detiene en cuanto puede (ffmpeg o entre segmentos)
+            return self.send(200, {"ok": True})
         if u.path == "/api/open":
             b = self.body()
             path = b.get("path", "")
@@ -180,5 +232,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    Handler.origin = f"http://127.0.0.1:{srv.server_address[1]}"
+    port = srv.server_address[1]
+    Handler.origin = f"http://127.0.0.1:{port}"
+    Handler.hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
     return srv

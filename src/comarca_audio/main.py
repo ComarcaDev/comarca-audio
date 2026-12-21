@@ -64,6 +64,7 @@ def main():
     except Exception:
         return _edge_fallback(url, srv)
     srv.shutdown()
+    engine.shutdown()  # detiene ffmpeg y borra los temporales si se cierra a mitad de un trabajo
     os._exit(0)  # cierra también los hilos de trabajo pendientes
 
 

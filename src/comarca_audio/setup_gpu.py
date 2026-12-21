@@ -26,7 +26,30 @@ CUDA_WHEELS = [
     ("nvidia-cudnn-cu12", "9.29.0.40", "69e3b98a4307d9981cdb9503e252a9c7d1d760ded838b5728db98b714ba97088"),
     ("nvidia-cuda-nvrtc-cu12", "12.9.86", "72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349"),
 ]
-REQUIRED_DLLS = ["cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll", "cudnn_ops64_9.dll"]
+# Todas las DLL que traen esos wheels, con su tamaño exacto (leído del índice ZIP de cada wheel
+# fijado arriba). Comprobar el tamaño de todas detecta una extracción cortada, también las que
+# dejó la versión 1.0.0 (extraía directamente con el nombre final y solo miraba 4 DLL).
+CUDA_DLLS = {
+    # nvidia-cublas-cu12 12.9.2.10
+    "cublas64_12.dll": 102518272,
+    "cublasLt64_12.dll": 668673536,
+    "nvblas64_12.dll": 334848,
+    # nvidia-cudnn-cu12 9.29.0.40
+    "cudnn64_9.dll": 275056,
+    "cudnn_adv64_9.dll": 229649008,
+    "cudnn_cnn64_9.dll": 2873456,
+    "cudnn_engines_precompiled64_9.dll": 524801136,
+    "cudnn_engines_runtime_compiled64_9.dll": 41131632,
+    "cudnn_engines_tensor_ir64_9.dll": 156784,
+    "cudnn_ext64_9.dll": 130672,
+    "cudnn_graph64_9.dll": 100056688,
+    "cudnn_heuristic64_9.dll": 97306224,
+    "cudnn_ops64_9.dll": 89940080,
+    # nvidia-cuda-nvrtc-cu12 12.9.86
+    "nvrtc-builtins64_129.dll": 7217664,
+    "nvrtc64_120_0.alt.dll": 89899520,
+    "nvrtc64_120_0.dll": 89832960,
+}
 
 # Modelo fijado a un commit de Hugging Face (no a la rama «main», que puede cambiar),
 # con el tamaño y el SHA-256 de cada archivo en ese commit.
@@ -70,7 +93,8 @@ def _size_ok(path, size=None):
 
 
 def cuda_ready():
-    return all(_size_ok(os.path.join(paths.CUDA_DIR, d)) for d in REQUIRED_DLLS)
+    # Tamaño exacto de cada DLL: una DLL truncada o que falta hace que se vuelvan a descargar
+    return all(_size_ok(os.path.join(paths.CUDA_DIR, d), size) for d, size in CUDA_DLLS.items())
 
 
 def model_ready():

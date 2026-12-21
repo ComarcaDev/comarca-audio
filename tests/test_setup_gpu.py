@@ -40,3 +40,16 @@ def test_model_ready_detecta_archivo_cortado(monkeypatch, tmp_path):
     assert not setup_gpu.model_ready()
     (tmp_path / "a.bin").write_bytes(b"abc")
     assert setup_gpu.model_ready()
+
+
+def test_cuda_ready_comprueba_el_tamano_exacto_de_todas_las_dll(monkeypatch, tmp_path):
+    for d in ("cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll", "cudnn_ops64_9.dll", "cudnn_cnn64_9.dll"):
+        assert setup_gpu.CUDA_DLLS[d] > 0
+    monkeypatch.setattr(paths, "CUDA_DIR", str(tmp_path))
+    monkeypatch.setattr(setup_gpu, "CUDA_DLLS", {"a.dll": 3, "b.dll": 2})
+    (tmp_path / "a.dll").write_bytes(b"abc")
+    assert not setup_gpu.cuda_ready()            # falta b.dll
+    (tmp_path / "b.dll").write_bytes(b"b")
+    assert not setup_gpu.cuda_ready()            # b.dll cortada
+    (tmp_path / "b.dll").write_bytes(b"bc")
+    assert setup_gpu.cuda_ready()

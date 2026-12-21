@@ -17,7 +17,7 @@ Todo en tu PC, gratis y sin subir nada a internet.</p>
 - **MP3 320 kbps** a partir de MP4, MOV, MKV, AVI, WEBM o cualquier audio, con opción de volumen estándar de YouTube (−14 LUFS).
 - **Transcripción profesional** con Whisper large-v3-turbo: texto ordenado en párrafos (`.txt`) y subtítulos listos para YouTube o DaVinci Resolve (`.srt`, 2 líneas).
 - Usa tu **tarjeta NVIDIA** si la tienes (un video de 10 minutos se transcribe en menos de un minuto) y, si no, la CPU.
-- Varios archivos a la vez, arrastrar y soltar, texto en vivo mientras transcribe.
+- Varios archivos a la vez, arrastrar y soltar, texto en vivo mientras transcribe y botón **Cancelar**.
 
 ## Descarga
 
@@ -41,6 +41,8 @@ Los archivos `nombre.mp3`, `nombre.txt` y `nombre.srt` se guardan **junto al vid
 **La primera vez** la app descarga el modelo de transcripción (1,6 GB) y, si tienes una tarjeta NVIDIA, sus librerías (unos 1,3 GB). Cada descarga se comprueba con SHA-256. Después funciona sin internet.
 
 Si la GPU falla al transcribir (por ejemplo, por falta de memoria de video), la app reintenta ese archivo con la CPU.
+
+**Cancelar** detiene el trabajo en curso: lo que ya estaba terminado (por ejemplo, el MP3 de un video cuya transcripción se cancela) se conserva y no quedan archivos a medias. Lo mismo al cerrar la ventana a mitad de un trabajo.
 
 ## Requisitos
 

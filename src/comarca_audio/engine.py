@@ -11,6 +11,29 @@ NOWIN = 0x08000000
 _MODEL = None
 _MODEL_LOCK = threading.Lock()
 _dll_handles = []
+_PROCS = set()               # procesos de ffmpeg en marcha (para cerrarlos al salir)
+_PROCS_LOCK = threading.Lock()
+
+
+class Cancelled(Exception):
+    """El usuario canceló el trabajo."""
+
+
+def _never():
+    return False
+
+
+def shutdown():
+    """Al cerrar la app: detiene ffmpeg (si no, sigue en segundo plano) y borra los temporales a medias."""
+    with _PROCS_LOCK:
+        procs = list(_PROCS)
+    for p in procs:
+        try:
+            p.kill()
+            p.wait(5)
+        except Exception:
+            pass
+    files.cleanup_temps()
 
 
 def _add_cuda_dlls():
@@ -87,7 +110,7 @@ def _is_gpu_error(e):
     return any(h in text for h in _GPU_ERROR_HINTS)
 
 
-def _run_model(model, audio, lang, emit):
+def _run_model(model, audio, lang, emit, cancelled=_never):
     segments, info = model.transcribe(
         audio, language=lang, beam_size=5, vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500},
@@ -95,6 +118,8 @@ def _run_model(model, audio, lang, emit):
     )
     segs, words = [], []
     for s in segments:          # la inferencia ocurre aquí, al recorrer los segmentos
+        if cancelled():
+            raise Cancelled()
         segs.append(s)
         if s.words:
             words.extend(s.words)
@@ -124,14 +149,17 @@ def srt_text(cues):
     return "".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(cues, 1))
 
 
-def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
+def transcribe(audio, out_base, lang=None, emit=lambda **k: None, cancelled=_never):
     """Transcribe y escribe out_base.txt y out_base.srt sin sobrescribir archivos existentes
-    (si ya existen, usa «nombre (1)…»). Devuelve las rutas reales."""
+    (si ya existen, usa «nombre (1)…»). Devuelve las rutas reales.
+    cancelled(): si devuelve True, se para entre segmentos con Cancelled (sin escribir nada)."""
     model, device = get_model(emit)
     emit(status=f"Transcribiendo con {device}…")
     t0 = time.time()
     try:
-        segs, words, info = _run_model(model, audio, lang, emit)
+        segs, words, info = _run_model(model, audio, lang, emit, cancelled)
+    except Cancelled:
+        raise
     except Exception as e:
         if device == "CPU" or not _is_gpu_error(e):
             raise
@@ -141,7 +169,7 @@ def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
              progress=0.0, reset_text=True)
         model, device = get_model(emit, force_cpu=True)
         emit(status=f"Transcribiendo con {device}…")
-        segs, words, info = _run_model(model, audio, lang, emit)
+        segs, words, info = _run_model(model, audio, lang, emit, cancelled)
 
     txt = files.write_text_new(out_base + ".txt", "\n\n".join(paragraphs(segs)) + "\n")
     cues = build_cues(words) if words else [(s.start, s.end, s.text.strip()) for s in segs]
@@ -151,19 +179,20 @@ def transcribe(audio, out_base, lang=None, emit=lambda **k: None):
             "seconds": round(time.time() - t0, 1), "language": info.language}
 
 
-def to_mp3(src, dst, norm, on_progress):
+def to_mp3(src, dst, norm, on_progress, cancelled=_never):
     """Convierte a MP3 sin sobrescribir: escribe en un temporal y lo renombra a dst
-    (o a «nombre (1).mp3»… si dst ya existe). Devuelve la ruta final."""
+    (o a «nombre (1).mp3»… si dst ya existe). Devuelve la ruta final.
+    cancelled(): si devuelve True, se detiene ffmpeg y se lanza Cancelled (sin dejar el temporal)."""
     tmp = files.temp_beside(dst)
     try:
-        _ffmpeg_mp3(src, tmp, norm, on_progress)
+        _ffmpeg_mp3(src, tmp, norm, on_progress, cancelled)
         return files.commit_new(tmp, dst)
     except BaseException:
         files.remove_quietly(tmp)
         raise
 
 
-def _ffmpeg_mp3(src, dst, norm, on_progress):
+def _ffmpeg_mp3(src, dst, norm, on_progress, cancelled=_never):
     # -y solo afecta al temporal propio (vacío) que creó to_mp3
     args = [paths.ffmpeg(), "-hide_banner", "-y", "-i", src, "-vn", "-map", "0:a:0",
             "-c:a", "libmp3lame", "-b:a", "320k"]
@@ -172,6 +201,16 @@ def _ffmpeg_mp3(src, dst, norm, on_progress):
     args += ["-progress", "pipe:1", "-nostats", "-f", "mp3", dst]
     p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, creationflags=NOWIN)
+    with _PROCS_LOCK:
+        _PROCS.add(p)
+    try:
+        _wait_ffmpeg(p, on_progress, cancelled)
+    finally:
+        with _PROCS_LOCK:
+            _PROCS.discard(p)
+
+
+def _wait_ffmpeg(p, on_progress, cancelled):
     dur, tail = [0.0], [""]
 
     def read_err():
@@ -184,12 +223,18 @@ def _ffmpeg_mp3(src, dst, norm, on_progress):
                 tail[0] = line
     t = threading.Thread(target=read_err, daemon=True)
     t.start()
-    for raw in p.stdout:
+    stopped = False
+    for raw in p.stdout:        # ffmpeg escribe su progreso unas dos veces por segundo
+        if not stopped and cancelled():
+            stopped = True
+            p.kill()
         m = re.match(r"out_time_ms=(\d+)", raw.decode("ascii", "ignore"))
         if m and dur[0]:
             on_progress(min(1.0, int(m[1]) / 1e6 / dur[0]))
     p.wait()
     t.join(2)
+    if stopped or (p.returncode != 0 and cancelled()):
+        raise Cancelled()
     if p.returncode != 0:
         if re.search(r"matches no streams|does not contain any stream", tail[0]):
             raise RuntimeError("El archivo no tiene audio.")
