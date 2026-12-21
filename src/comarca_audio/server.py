@@ -56,7 +56,7 @@ def process(item, o, cancelled=lambda: False):
             mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share), cancelled)
             made.append(mp3)
         if o["txt"]:
-            start = 0.25 if o["mp3"] else 0.0
+            start = 0.25 if new_mp3 else 0.0
 
             def emit(**kw):
                 if "status" in kw:

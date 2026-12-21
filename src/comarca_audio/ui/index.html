@@ -113,7 +113,7 @@ select{font:inherit;font-size:15px;min-height:44px;border-radius:12px;border:1px
  <button class="stop hide" id="stop" type="button">Cancelar</button>
  <div id="list"></div>
  </main>
- <p class="foot">Todo se procesa en tu PC. Los archivos se guardan junto al video original. · <span id="ver"></span></p>
+ <p class="foot">Todo se procesa en tu PC. Los archivos se guardan junto al video original (si lo arrastras, junto a su copia). · <span id="ver"></span></p>
 </div>
 
 <script>
@@ -198,7 +198,9 @@ async function dropFiles(list) {
     const j = await r.json();
     if (r.ok) paths.push(j.path);
   }
-  $('dropP').textContent = paths.length ? 'Copiados a Videos\\Comarca Audio' : 'Ese formato no se admite';
+  // La carpeta de las copias es Videos\Comarca Audio (o data\archivos en la versión portátil)
+  const dir = paths.length ? paths[0].split('\\').slice(0, -1).join('\\') : '';
+  $('dropP').textContent = paths.length ? 'Copiados a ' + dir : 'Ese formato no se admite';
   if (paths.length) setQueue(paths);
 }
 
@@ -226,7 +228,7 @@ function actions(c, made, text) {
   if (txt) add('Copiar texto', async b => { await navigator.clipboard.writeText(text); b.textContent = '¡Copiado!'; setTimeout(() => b.textContent = 'Copiar texto', 1500); });
   if (txt) add('Abrir TXT', () => api('/api/open', {path: txt}));
   if (mp3) add('Escuchar MP3', () => api('/api/open', {path: mp3}));
-  add('Abrir carpeta', () => api('/api/open', {path: made[0], folder: true}));
+  if (made.length) add('Abrir carpeta', () => api('/api/open', {path: made[0], folder: true}));
 }
 
 $('go').onclick = async () => {
