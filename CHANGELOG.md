@@ -2,6 +2,23 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versionado semántico](https://semver.org/lang/es/).
 
+## [1.2.0] - 2026-12-21
+Primera Release con los cambios de 1.1.0, que no se publicó por separado: **no se sobrescribe ningún archivo**, las **descargas del primer uso se comprueban con SHA-256**, **respaldo en CPU** si la GPU falla al transcribir y compilación y publicación automáticas en GitHub Actions. El detalle está en la sección 1.1.0 de este registro.
+
+### Añadido
+- **Botón Cancelar** mientras se trabaja: detiene ffmpeg o la transcripción en cuanto puede. Lo ya terminado (por ejemplo, el MP3 de un video cuya transcripción se cancela) se conserva y se puede abrir; los archivos siguientes de la lista quedan como «Cancelado».
+
+### Corregido
+- **Cerrar la ventana a mitad de una conversión** dejaba ffmpeg trabajando en segundo plano y un archivo temporal `.comarca-….part` junto al video. Ahora se detiene ffmpeg y se borran los temporales.
+- **Librerías de la GPU incompletas:** se comprueba el tamaño exacto de las 16 DLL de NVIDIA (antes, solo que existieran 4). Una DLL cortada o que falta, por ejemplo de una primera configuración interrumpida con la versión 1.0.0, hace que se vuelvan a descargar en lugar de fallar al usar la GPU.
+- La interfaz **ya no carga la fuente desde Google Fonts**: Figtree va incluida en la app, así que se ve igual sin internet y no se hace ninguna petición a Google al abrirla.
+- Si falla un archivo, el MP3 que ya se había creado se puede abrir desde la app.
+- El aviso tras arrastrar archivos indica la carpeta real de las copias (en la versión portátil es `data\archivos`), y el pie de la ventana aclara que los resultados de un archivo arrastrado se guardan junto a su copia.
+- La barra de progreso de la transcripción de un archivo MP3 ya no empieza en el 25 %.
+
+### Seguridad
+- El servidor local solo atiende peticiones dirigidas a su propia dirección (`127.0.0.1:<puerto>`), lo que bloquea el *DNS rebinding* desde una página web. Un cuerpo JSON no válido se responde con un error 400 en lugar de cortar la conexión.
+
 ## [1.1.0] - 2026-12-17
 ### Corregido
 - **Ya no se sobrescriben archivos.** Si junto al video ya existe `nombre.mp3`, `nombre.txt` o `nombre.srt` (por ejemplo, de otro video con el mismo nombre o un MP3 editado a mano), los resultados nuevos se guardan como `nombre (1).mp3`, `nombre (1).txt`… Los archivos se escriben completos antes de aparecer con su nombre final.
