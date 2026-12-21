@@ -48,3 +48,14 @@ def test_commit_new_si_el_destino_aparece_a_ultima_hora(tmp_path, monkeypatch):
     final = files.commit_new(tmp, str(dest))
     assert dest.read_text() == "otro proceso"
     assert final == str(tmp_path / "b (1).mp3") and not os.path.exists(tmp)
+
+
+def test_cleanup_temps_borra_solo_los_temporales_a_medias(tmp_path):
+    a = files.temp_beside(str(tmp_path / "a.mp3"))
+    b = files.temp_beside(str(tmp_path / "b.txt"))
+    with open(b, "w") as f:
+        f.write("terminado")
+    final = files.commit_new(b, str(tmp_path / "b.txt"))
+    files.cleanup_temps()
+    assert not os.path.exists(a)
+    assert sorted(os.listdir(tmp_path)) == ["b.txt"] and open(final).read() == "terminado"

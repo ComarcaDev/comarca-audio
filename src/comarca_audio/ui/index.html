@@ -46,6 +46,8 @@ h1{font-size:24px;line-height:1.05;margin:0;font-weight:800}
 select{font:inherit;font-size:15px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px}
 .go{width:100%;min-height:58px;border:0;border-radius:16px;background:var(--acc);color:#fff;font:800 19px Figtree,"Segoe UI",sans-serif;cursor:pointer;transition:transform .1s,opacity .2s}
 .go:hover{transform:translateY(-1px)}.go:disabled{opacity:.45;cursor:default;transform:none}
+.stop{display:block;margin:10px auto 0;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px Figtree,"Segoe UI",sans-serif;cursor:pointer}
+.stop:hover{border-color:var(--acc)}.stop:disabled{opacity:.6;cursor:default}
 .go:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin-top:14px}
 .top{display:flex;gap:10px;align-items:baseline;justify-content:space-between}
@@ -108,6 +110,7 @@ select{font:inherit;font-size:15px;min-height:44px;border-radius:12px;border:1px
  </div>
 
  <button class="go" id="go" disabled>Convertir y transcribir</button>
+ <button class="stop hide" id="stop" type="button">Cancelar</button>
  <div id="list"></div>
  </main>
  <p class="foot">Todo se procesa en tu PC. Los archivos se guardan junto al video original. · <span id="ver"></span></p>
@@ -236,18 +239,26 @@ $('go').onclick = async () => {
   try { job = await api('/api/start', {...opts, files: queue}); }
   catch (e) { cards.forEach(c => { c.st.textContent = 'Error'; c.st.className = 'st err'; c.txt.textContent = e.message; }); busy = false; dz.classList.remove('busy'); return setQueue([]); }
   setQueue([]); busy = true; updateGo();
+  const stop = $('stop');
+  stop.textContent = 'Cancelar'; stop.disabled = false; stop.classList.remove('hide');
+  stop.onclick = async () => {
+    stop.disabled = true; stop.textContent = 'Cancelando…';
+    try { await api('/api/cancel', {id: job.id}); } catch { stop.disabled = false; stop.textContent = 'Cancelar'; }
+  };
   const finished = new Set();
   const tick = async () => {
     let j; try { j = await api('/api/job/' + job.id); } catch { return setTimeout(tick, 1000); }
     j.items.forEach((it, i) => {
       const c = cards[i];
       c.st.textContent = it.status; c.st.className = 'st' + (it.state === 'ok' ? ' ok' : it.state === 'error' ? ' err' : '');
+      const ended = it.state === 'ok' || it.state === 'error' || it.state === 'cancelled';
       c.bar.style.width = (it.progress * 100) + '%';
       const t = it.state === 'error' ? it.error : it.text;
       if (t !== c.shown) { c.txt.textContent = t; c.shown = t; if (it.state !== 'ok') c.txt.scrollTop = c.txt.scrollHeight; }
-      if (it.state === 'ok' && !finished.has(i)) { finished.add(i); actions(c, it.outputs, it.text); }
+      // Al cancelar o fallar se pueden abrir los archivos que sí se terminaron (p. ej. el MP3)
+      if (ended && !finished.has(i)) { finished.add(i); if (it.state === 'ok' || (it.outputs || []).length) actions(c, it.outputs || [], it.text); }
     });
-    if (j.done) { busy = false; dz.classList.remove('busy'); $('dropT').textContent = 'Elige o arrastra tus videos'; updateGo(); }
+    if (j.done) { busy = false; stop.classList.add('hide'); dz.classList.remove('busy'); $('dropT').textContent = 'Elige o arrastra tus videos'; updateGo(); }
     else setTimeout(tick, 500);
   };
   tick();

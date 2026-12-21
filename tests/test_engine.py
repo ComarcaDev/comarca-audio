@@ -1,8 +1,11 @@
+import subprocess
+import sys
+import time
 import types
 
 import pytest
 
-from comarca_audio import engine
+from comarca_audio import engine, files
 
 
 def W(word, start, end):
@@ -83,7 +86,7 @@ def test_error_que_no_es_de_gpu_no_cambia_a_cpu(tmp_path, monkeypatch):
 
 
 def test_to_mp3_no_sobrescribe_y_limpia_si_falla(tmp_path, monkeypatch):
-    def ffmpeg_falso(src, dst, norm, on_progress):
+    def ffmpeg_falso(src, dst, norm, on_progress, cancelled=None):
         with open(dst, "wb") as f:
             f.write(b"ID3 nuevo")
 
@@ -93,10 +96,70 @@ def test_to_mp3_no_sobrescribe_y_limpia_si_falla(tmp_path, monkeypatch):
     assert (tmp_path / "v.mp3").read_bytes() == b"editado a mano"
     assert final == str(tmp_path / "v (1).mp3")
 
-    def ffmpeg_que_falla(src, dst, norm, on_progress):
+    def ffmpeg_que_falla(src, dst, norm, on_progress, cancelled=None):
         raise RuntimeError("ffmpeg: error")
 
     monkeypatch.setattr(engine, "_ffmpeg_mp3", ffmpeg_que_falla)
     with pytest.raises(RuntimeError):
         engine.to_mp3("w.mp4", str(tmp_path / "w.mp3"), False, lambda p: None)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["v (1).mp3", "v.mp3"]
+
+
+def test_transcribe_cancelado_no_escribe_nada(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "get_model", lambda emit=None, force_cpu=False: (FakeModel(), "GPU"))
+    with pytest.raises(engine.Cancelled):
+        engine.transcribe("audio", str(tmp_path / "v"), cancelled=lambda: True)
+    assert not list(tmp_path.iterdir())
+
+
+def test_to_mp3_cancelado_borra_el_temporal(tmp_path, monkeypatch):
+    def ffmpeg_cancelado(src, dst, norm, on_progress, cancelled=None):
+        with open(dst, "wb") as f:
+            f.write(b"a medias")
+        raise engine.Cancelled()
+
+    monkeypatch.setattr(engine, "_ffmpeg_mp3", ffmpeg_cancelado)
+    with pytest.raises(engine.Cancelled):
+        engine.to_mp3("v.mp4", str(tmp_path / "v.mp3"), False, lambda p: None, lambda: True)
+    assert not list(tmp_path.iterdir())
+
+
+# Proceso que imita a ffmpeg con -progress pipe:1: escribe su avance cada 0,1 s durante ~30 s.
+FAKE_FFMPEG = (
+    "import sys, time\n"
+    "sys.stderr.write('  Duration: 00:00:30.00, start: 0\\n'); sys.stderr.flush()\n"
+    "for i in range(300):\n"
+    "    print(f'out_time_ms={i * 100000}', flush=True)\n"
+    "    time.sleep(0.1)\n"
+)
+
+
+def _fake_ffmpeg():
+    return subprocess.Popen([sys.executable, "-c", FAKE_FFMPEG], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def test_cancelar_detiene_ffmpeg():
+    p = _fake_ffmpeg()
+    avance = []
+    t0 = time.time()
+    with pytest.raises(engine.Cancelled):
+        engine._wait_ffmpeg(p, avance.append, lambda: len(avance) >= 3)
+    assert time.time() - t0 < 10 and p.poll() is not None
+    assert 0 < avance[-1] < 0.5
+
+
+def test_shutdown_detiene_ffmpeg_y_borra_temporales(tmp_path):
+    tmp = files.temp_beside(str(tmp_path / "v.mp3"))
+    p = _fake_ffmpeg()
+    with engine._PROCS_LOCK:
+        engine._PROCS.add(p)
+    try:
+        engine.shutdown()
+        assert p.poll() is not None
+        assert not list(tmp_path.iterdir())
+    finally:
+        with engine._PROCS_LOCK:
+            engine._PROCS.discard(p)
+        if p.poll() is None:
+            p.kill()

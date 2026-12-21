@@ -22,17 +22,21 @@ PICKER = None                # función que abre el selector nativo (la pone mai
 
 # ---------------------------------------------------------------- trabajo
 def run_job(job):
+    cancelled = lambda: job.get("cancel", False)  # noqa: E731
     with WORK_LOCK:
         STATE["working"] = True
         try:
             for item in job["items"]:
-                process(item, job["opts"])
+                if cancelled():
+                    item.update(state="cancelled", status="Cancelado")
+                    continue
+                process(item, job["opts"], cancelled)
         finally:
             STATE["working"] = False
             job["done"] = True
 
 
-def process(item, o):
+def process(item, o, cancelled=lambda: False):
     t0 = time.time()
     src = item["src"]
     folder, name = os.path.split(src)
@@ -49,7 +53,7 @@ def process(item, o):
         if new_mp3:
             item["status"] = "Extrayendo audio…"
             share = 0.25 if o["txt"] else 1.0
-            mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share))
+            mp3 = engine.to_mp3(src, mp3, o["norm"], lambda p: item.__setitem__("progress", p * share), cancelled)
             made.append(mp3)
         if o["txt"]:
             start = 0.25 if o["mp3"] else 0.0
@@ -65,7 +69,7 @@ def process(item, o):
                     item["text"] += (" " if item["text"] else "") + kw["text"]
 
             r = engine.transcribe(mp3 if o["mp3"] else src, base,
-                                  None if o["lang"] == "auto" else o["lang"], emit)
+                                  None if o["lang"] == "auto" else o["lang"], emit, cancelled)
             with open(r["txt"], encoding="utf-8") as f:
                 item["text"] = f.read().strip()
             item["device"] = r["device"]
@@ -73,8 +77,13 @@ def process(item, o):
         item.update(progress=1.0, outputs=made, state="ok",
                     status=f"✓ Listo en {round(time.time() - t0)} s")
         OUTPUTS.update(made)
+    except engine.Cancelled:
+        # Lo ya terminado de este archivo (p. ej. el MP3) se conserva y se puede abrir.
+        OUTPUTS.update(made)
+        item.update(state="cancelled", status="Cancelado", outputs=made)
     except Exception as e:
-        item.update(state="error", status="Error", error=str(e))
+        OUTPUTS.update(made)
+        item.update(state="error", status="Error", error=str(e), outputs=made)
 
 
 # ---------------------------------------------------------------- HTTP
@@ -201,6 +210,13 @@ class Handler(BaseHTTPRequestHandler):
                 for p in (given if isinstance(given, list) else []) if isinstance(p, str)]}
             threading.Thread(target=run_job, args=(JOBS[jid],), daemon=True).start()
             return self.send(200, {"id": jid})
+        if u.path == "/api/cancel":
+            jid = self.body().get("id")
+            job = JOBS.get(jid) if isinstance(jid, str) else None
+            if not job:
+                return self.send(404, {"error": "trabajo no encontrado"})
+            job["cancel"] = True     # el trabajo se detiene en cuanto puede (ffmpeg o entre segmentos)
+            return self.send(200, {"ok": True})
         if u.path == "/api/open":
             b = self.body()
             path = b.get("path", "")
