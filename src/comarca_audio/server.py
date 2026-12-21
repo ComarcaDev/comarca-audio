@@ -78,8 +78,16 @@ def process(item, o):
 
 
 # ---------------------------------------------------------------- HTTP
+FONTS = {"figtree-latin.woff2", "figtree-latin-ext.woff2"}   # fuente de la interfaz, incluida (sin internet)
+
+
+class BadRequest(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     origin = ""
+    hosts = ()      # cabeceras Host válidas: la dirección del propio servidor
 
     def log_message(self, *a):
         pass
@@ -95,11 +103,30 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(n) or b"{}")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            b = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            raise BadRequest("JSON no válido")
+        if not isinstance(b, dict):
+            raise BadRequest("Se esperaba un objeto JSON")
+        return b
+
+    def host_ok(self):
+        """Solo se atiende a peticiones dirigidas a 127.0.0.1:<puerto>: una página de internet que
+        consiga que su dominio apunte a 127.0.0.1 (DNS rebinding) llega con otra cabecera Host."""
+        if (self.headers.get("Host") or "").lower() in self.hosts:
+            return True
+        self.send(403, {"error": "host no permitido"})
+        return False
 
     def do_GET(self):
+        if not self.host_ok():
+            return
         u = urlparse(self.path)
+        if u.path.startswith("/fonts/") and u.path[7:] in FONTS:
+            with open(paths.ui_file(u.path[1:]), "rb") as f:
+                return self.send(200, f.read(), "font/woff2")
         if u.path == "/":
             with open(paths.ui_file("index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html")
@@ -119,9 +146,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": "no encontrado"})
 
     def do_POST(self):
+        if not self.host_ok():
+            return
         u = urlparse(self.path)
         if self.headers.get("Origin") not in (None, self.origin):
             return self.send(403, {"error": "origen no permitido"})
+        try:
+            return self.post(u)
+        except BadRequest as e:
+            return self.send(400, {"error": str(e)})
+
+    def post(self, u):
         if u.path == "/api/setup":
             setup_gpu.start()
             return self.send(200, {"ok": True})
@@ -156,13 +191,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"path": dest})
         if u.path == "/api/start":
             b = self.body()
+            given = b.get("files")
             opts = {k: bool(b.get(k)) for k in ("mp3", "txt", "norm")}
             opts["lang"] = b.get("lang") if b.get("lang") in LANGS else "auto"
             jid = uuid.uuid4().hex[:10]
             JOBS[jid] = {"done": False, "opts": opts, "items": [
                 {"src": p, "name": os.path.basename(p), "status": "En cola", "progress": 0.0,
                  "text": "", "outputs": [], "state": "wait", "error": "", "device": ""}
-                for p in b.get("files", []) if isinstance(p, str)]}
+                for p in (given if isinstance(given, list) else []) if isinstance(p, str)]}
             threading.Thread(target=run_job, args=(JOBS[jid],), daemon=True).start()
             return self.send(200, {"id": jid})
         if u.path == "/api/open":
@@ -180,5 +216,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    Handler.origin = f"http://127.0.0.1:{srv.server_address[1]}"
+    port = srv.server_address[1]
+    Handler.origin = f"http://127.0.0.1:{port}"
+    Handler.hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
     return srv

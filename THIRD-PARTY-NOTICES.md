@@ -14,3 +14,4 @@ Comarca Audio se distribuye bajo licencia MIT (ver `LICENSE`). Incluye o descarg
 | [pywebview](https://github.com/r0x0r/pywebview) / [pythonnet](https://github.com/pythonnet/pythonnet) | Ventana de la app | BSD-3-Clause / MIT |
 | NVIDIA cuBLAS, cuDNN, NVRTC | Aceleración por GPU. Se descargan en el primer uso desde los paquetes oficiales de NVIDIA en PyPI. | NVIDIA Software License Agreement |
 | Python | Intérprete incluido por PyInstaller | PSF License |
+| Fuente [Figtree](https://github.com/erikdkennedy/figtree) (subconjuntos de Google Fonts) | Tipografía de la interfaz, incluida en `ui/fonts/` para que se vea igual sin internet | SIL Open Font License 1.1 (`ui/fonts/OFL.txt`) |
