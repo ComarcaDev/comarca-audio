@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 from comarca_audio import files
 
 
@@ -59,3 +61,16 @@ def test_cleanup_temps_borra_solo_los_temporales_a_medias(tmp_path):
     files.cleanup_temps()
     assert not os.path.exists(a)
     assert sorted(os.listdir(tmp_path)) == ["b.txt"] and open(final).read() == "terminado"
+
+
+def test_temp_beside_sin_permiso_avisa_enseguida(tmp_path, monkeypatch):
+    intentos = []
+
+    def denegado(ruta, *a, **k):
+        intentos.append(ruta)
+        raise PermissionError(13, "denegado", str(ruta))
+
+    monkeypatch.setattr(files.os, "open", denegado)
+    with pytest.raises(RuntimeError, match="permiso"):
+        files.temp_beside(str(tmp_path / "a.mp3"))
+    assert len(intentos) == 1

@@ -36,6 +36,24 @@ def test_process_elige_nombres_libres(tmp_path, monkeypatch):
     assert (tmp_path / "entrevista.mp3").read_bytes() == b"de otro video"
 
 
+@pytest.mark.parametrize("norm, creado", [(True, ["voz (1).mp3"]), (False, [])])
+def test_un_mp3_solo_se_rehace_si_se_pide_volumen(tmp_path, monkeypatch, norm, creado):
+    mp3 = tmp_path / "voz.mp3"
+    mp3.write_bytes(b"original")
+
+    def to_mp3(src, dst, n, on_progress, cancelled=None):
+        assert src == str(mp3) and n is True
+        with open(dst, "wb") as f:
+            f.write(b"normalizado")
+        return dst
+
+    monkeypatch.setattr(engine, "to_mp3", to_mp3)
+    item = {"src": str(mp3), "text": "", "progress": 0.0}
+    server.process(item, {"mp3": True, "txt": False, "norm": norm, "lang": "auto"})
+    assert item["state"] == "ok" and [os.path.basename(p) for p in item["outputs"]] == creado
+    assert mp3.read_bytes() == b"original"
+
+
 @pytest.fixture
 def srv(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "DROP_DIR", str(tmp_path / "arrastrados"))
