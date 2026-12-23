@@ -191,16 +191,20 @@ async function pick() {
 
 async function dropFiles(list) {
   const paths = [];
+  let fallo = '';
   for (const f of list) {
     if (!EXTS.includes(f.name.split('.').pop().toLowerCase())) continue;
     $('dropP').textContent = `Copiando ${f.name}…`;
-    const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f});
-    const j = await r.json();
-    if (r.ok) paths.push(j.path);
+    try {
+      const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f});
+      const j = await r.json();
+      if (r.ok) paths.push(j.path); else fallo = `No se pudo copiar ${f.name}: ${j.error}`;
+    } catch { fallo = `No se pudo copiar ${f.name}`; }   // p. ej., disco lleno
   }
   // La carpeta de las copias es Videos\Comarca Audio (o data\archivos en la versión portátil)
   const dir = paths.length ? paths[0].split('\\').slice(0, -1).join('\\') : '';
-  $('dropP').textContent = paths.length ? 'Copiados a ' + dir : 'Ese formato no se admite';
+  $('dropP').textContent = (fallo ? [fallo] : []).concat(paths.length ? 'Copiados a ' + dir : []).join(' · ')
+    || 'Ese formato no se admite';
   if (paths.length) setQueue(paths);
 }
 

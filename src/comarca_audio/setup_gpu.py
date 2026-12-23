@@ -163,8 +163,9 @@ def _extract_dlls(wheel):
 
 
 def _run(include_cuda):
-    tmp = tempfile.mkdtemp(prefix="comarca-audio-")
+    tmp = None
     try:
+        tmp = tempfile.mkdtemp(prefix="comarca-audio-")
         jobs = []  # (url, tamaño, destino, etiqueta, es_wheel)
         STATE["label"] = "Calculando descarga…"
         if include_cuda and not cuda_ready():
@@ -193,7 +194,8 @@ def _run(include_cuda):
     except Exception as e:
         STATE["error"] = f"No se pudo completar la descarga: {e}. Revisa tu conexión a internet y vuelve a intentar."
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
         STATE["running"] = False
 
 

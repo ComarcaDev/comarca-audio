@@ -41,11 +41,12 @@ def process(item, o, cancelled=lambda: False):
     src = item["src"]
     folder, name = os.path.split(src)
     is_mp3 = name.lower().endswith(".mp3")
-    new_mp3 = o["mp3"] and not is_mp3
+    # Un MP3 se deja como está, salvo que se pida «Volumen YouTube»: entonces sale otro MP3 a −14 LUFS
+    new_mp3 = o["mp3"] and (not is_mp3 or o["norm"])
     # Nunca se sobrescribe: si ya existe «nombre.mp3/.txt/.srt», se usa «nombre (1)…»
     exts = ([".mp3"] if new_mp3 else []) + ([".txt", ".srt"] if o["txt"] else [])
     base = files.free_base(folder, os.path.splitext(name)[0], exts)
-    mp3 = src if is_mp3 else base + ".mp3"
+    mp3 = base + ".mp3" if new_mp3 else src
     made = []
     try:
         if not os.path.isfile(src):

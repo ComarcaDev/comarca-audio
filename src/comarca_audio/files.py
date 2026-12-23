@@ -4,8 +4,8 @@ Si ya existe «entrevista.mp3», el resultado nuevo se llama «entrevista (1).mp
 «entrevista (2).mp3»…, como hace el Explorador de Windows.
 """
 import os
-import tempfile
 import threading
+import uuid
 
 # Temporales creados por temp_beside que aún no se han renombrado ni borrado: si la app se
 # cierra a mitad de un trabajo, cleanup_temps() los borra para no dejar «.comarca-….part».
@@ -33,9 +33,12 @@ def free_path(path):
 def temp_beside(dest, suffix=None):
     """Archivo temporal vacío en la misma carpeta que dest (para renombrarlo después)."""
     folder = os.path.dirname(dest) or "."
-    fd, tmp = tempfile.mkstemp(prefix=".comarca-", suffix=suffix or os.path.splitext(dest)[1] + ".part",
-                               dir=folder)
-    os.close(fd)
+    # Sin tempfile.mkstemp: en Windows, en una carpeta sin permiso, reintenta 2^31 veces y no termina nunca.
+    tmp = os.path.join(folder, f".comarca-{uuid.uuid4().hex}{suffix or os.path.splitext(dest)[1] + '.part'}")
+    try:
+        os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except PermissionError as e:
+        raise RuntimeError(f"No hay permiso para guardar en la carpeta «{folder}».") from e
     with _PENDING_LOCK:
         _PENDING.add(tmp)
     return tmp

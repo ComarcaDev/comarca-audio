@@ -9,6 +9,9 @@ Primera Release con los cambios de 1.1.0, que no se publicó por separado: **no 
 - **Botón Cancelar** mientras se trabaja: detiene ffmpeg o la transcripción en cuanto puede. Lo ya terminado (por ejemplo, el MP3 de un video cuya transcripción se cancela) se conserva y se puede abrir; los archivos siguientes de la lista quedan como «Cancelado».
 
 ### Corregido
+- **«Volumen YouTube» con un archivo MP3** no hacía nada: ahora crea otro MP3 a −14 LUFS y el original no se toca.
+- **Carpeta sin permiso de escritura:** el trabajo se quedaba en marcha para siempre; ahora termina con un aviso claro.
+- Si falla la copia de un archivo arrastrado (por ejemplo, disco lleno), se avisa en vez de quedarse en «Copiando…».
 - **Cerrar la ventana a mitad de una conversión** dejaba ffmpeg trabajando en segundo plano y un archivo temporal `.comarca-….part` junto al video. Ahora se detiene ffmpeg y se borran los temporales.
 - **Librerías de la GPU incompletas:** se comprueba el tamaño exacto de las 16 DLL de NVIDIA (antes, solo que existieran 4). Una DLL cortada o que falta, por ejemplo de una primera configuración interrumpida con la versión 1.0.0, hace que se vuelvan a descargar en lugar de fallar al usar la GPU.
 - La interfaz **ya no carga la fuente desde Google Fonts**: Figtree va incluida en la app, así que se ve igual sin internet y no se hace ninguna petición a Google al abrirla.
