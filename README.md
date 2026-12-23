@@ -10,6 +10,8 @@ Todo en tu PC, gratis y sin subir nada a internet.</p>
   <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-2ea44f">
 </p>
 
+> **Proyecto archivado el 23-12-2026.** Queda para consulta y ya no recibe cambios. La última versión es la 1.2.0. Si tienes la 1.0.0, actualízala: sobrescribe sin avisar los archivos con el mismo nombre.
+
 ![Comarca Audio](docs/captura.png)
 
 ## Qué hace
