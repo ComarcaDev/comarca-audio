@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versionado semántico](https://semver.org/lang/es/).
 
-## [1.2.0] - 2026-12-21
+## [1.2.0] - 2026-12-23
 Primera Release con los cambios de 1.1.0, que no se publicó por separado: **no se sobrescribe ningún archivo**, las **descargas del primer uso se comprueban con SHA-256**, **respaldo en CPU** si la GPU falla al transcribir y compilación y publicación automáticas en GitHub Actions. El detalle está en la sección 1.1.0 de este registro.
 
 ### Añadido
